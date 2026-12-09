@@ -519,8 +519,9 @@ els.create.addEventListener('submit', (e) => {
   }
   // Into the selected folder, or the selected note's folder.
   const folder = selected.endsWith('/') ? selected : selected.slice(0, selected.lastIndexOf('/') + 1)
+  const kind = creating // narrowed past 'rename' here; the callback below would see the wider type
   void guard(async () => {
-    const { path } = await orca.plugin.request('note.create', { vault, folder, name, kind: creating })
+    const { path } = await orca.plugin.request('note.create', { vault, folder, name, kind })
     els.create.hidden = true
     if (folder) expanded.add(folder)
     await refresh()
