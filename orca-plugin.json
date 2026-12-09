@@ -45,6 +45,9 @@
     },
     {
       "kind": "terminal:send"
+    },
+    {
+      "kind": "workspace:write"
     }
   ],
   "icon": "assets/baalda.png"

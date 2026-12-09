@@ -774,7 +774,18 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Orca's terminals take only drags carrying its in-app token, which a plugin panel cannot set,
   // so a row dropped outside the panel is typed into a terminal here instead.
   orca.panels.handle('terminal.insert', async ({ text, terminalId }) => {
-    const send = async (id: string) => ({ sent: (await orca.host.call('terminal.sendText', { terminalId: id, text })).accepted })
+    // After typing, focus that terminal's pane so the person keeps typing there. Best effort: older
+    // hosts (before API 1.7) or a web client lack terminal.focus, and the path is already in.
+    // terminal.focus needs the workspace:write capability.
+    const send = async (id: string) => {
+      const sent = (await orca.host.call('terminal.sendText', { terminalId: id, text })).accepted
+      if (sent) {
+        await orca.host
+          .call('terminal.focus', { terminalId: id })
+          .catch((e) => orca.log(`focus: ${id} failed: ${e?.code ?? ''} ${e?.message ?? e}`))
+      }
+      return { sent }
+    }
     if (terminalId) return send(terminalId)
     const terms = (await orca.host.call('workspace.readContext', {}))?.terminals ?? []
     if (!terms.length) return { sent: false }
