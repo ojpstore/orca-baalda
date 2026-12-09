@@ -183,10 +183,7 @@ function node(n: NoteNode, depth: number): HTMLLIElement {
     // Quoted for the space in "Baalda Vaults". ponytail: an Esc-cancelled drag outside lands here too.
     const out = e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight
     if (out && e.dataTransfer?.dropEffect === 'none') {
-      void guard(async () => {
-        const { sent } = await orca.plugin.request('terminal.insert', { text: (p.includes(' ') ? `"${p}"` : p) + ' ' })
-        if (!sent) throw new Error('경로를 넣을 터미널이 없습니다.')
-      })
+      void insertPath((p.includes(' ') ? `"${p}"` : p) + ' ', undefined, e.shiftKey)
     }
   })
   if (n.kind === 'folder') {
@@ -550,6 +547,34 @@ els.tree.addEventListener('drop', (e) => {
   void moveNode(fromKey, '')
 })
 
+// A dropped path goes to the one agent terminal; with several, to the one picked last while it is
+// still open, else (or with Shift held at drop) a <dialog> asks which and remembers the answer.
+let lastTerm = ''
+function insertPath(text: string, terminalId?: string, repick = false): Promise<boolean> {
+  return guard(async () => {
+    // No `terminalId: undefined`: Orca rejects input that is not plain JSON.
+    const { sent, choices } = await orca.plugin.request('terminal.insert', terminalId ? { text, terminalId } : { text })
+    if (sent) return
+    if (!choices?.length) throw new Error(terminalId ? '터미널이 경로를 받지 않았습니다.' : '경로를 넣을 터미널이 없습니다.')
+    if (!repick && choices.some((c) => c.id === lastTerm)) {
+      void insertPath(text, lastTerm)
+      return
+    }
+    const dlg = $<HTMLDialogElement>('pick-term')
+    $('pick-term-list').replaceChildren(
+      ...choices.map((c) => Object.assign(document.createElement('button'), { value: c.id, textContent: c.label })),
+    )
+    dlg.returnValue = ''
+    dlg.onclose = () => {
+      if (!dlg.returnValue || dlg.returnValue === 'no') return
+      lastTerm = dlg.returnValue
+      void orca.storage.set('term', lastTerm).catch(() => {})
+      void insertPath(text, lastTerm)
+    }
+    dlg.showModal()
+  })
+}
+
 // Delete asks first in a <dialog>: the panel's sandbox may not allow confirm().
 function startDelete(): void {
   const n = data && find(data.items, selected)
@@ -629,6 +654,8 @@ void guard(async () => {
   }
   const b = await orca.storage.get('bookmarks').catch(() => null)
   if (b && typeof b === 'object') bookmarks = b as typeof bookmarks
+  const t = await orca.storage.get('term').catch(() => null)
+  if (typeof t === 'string') lastTerm = t
   const { vaults, last } = await orca.plugin.request('vaults.list')
   els.vault.replaceChildren(
     ...vaults.map((v: Vault) => Object.assign(document.createElement('option'), { value: v.path, textContent: v.name }))

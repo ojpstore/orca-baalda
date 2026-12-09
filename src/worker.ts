@@ -359,6 +359,40 @@ function run(file: string, args: string[]): Promise<string> {
   )
 }
 
+/**
+ * The terminal in Orca's active tab (its focused pane), or undefined. The host API does not say,
+ * so this reads the tab Orca keeps in its profile database and finds its terminal id with the CLI.
+ * ponytail: Orca's private storage (profile `local-default`); when its shape changes this answers
+ * undefined and the panel asks which terminal. Drop it once the host API names the focused terminal.
+ */
+async function activeTerminal(): Promise<string | undefined> {
+  try {
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(join(appData, 'orca', 'profiles', 'local-default', 'profile-state.db'), { readOnly: true })
+    let tab: unknown, leaf: unknown
+    try {
+      const part = (key: string[]) => {
+        const row = db
+          .prepare("select payload from profile_state_document_parts where domain = 'workspaceSession' and part_key = ?")
+          .get(JSON.stringify(key)) as { payload: string } | undefined
+        return row ? JSON.parse(row.payload) : undefined
+      }
+      tab = part(['activeTabId'])
+      if (typeof tab === 'string') leaf = part(['terminalLayoutsByTabId', tab])?.activeLeafId
+    } finally {
+      db.close()
+    }
+    if (typeof tab !== 'string') return
+    const list = JSON.parse(await run(paths.orca, ['terminal', 'list', '--json'])) as {
+      result: { terminals: { handle: string; tabId: string; leafId: string }[] }
+    }
+    const inTab = list.result.terminals.filter((t) => t.tabId === tab)
+    return (inTab.find((t) => t.leafId === leaf) ?? (inTab.length === 1 ? inTab[0] : undefined))?.handle
+  } catch {
+    return
+  }
+}
+
 /** This plugin's key: `local.baalda-notes` as a dev folder, `<owner>.baalda-notes` when installed. */
 let pluginKey: string | null = null
 async function ownKey(): Promise<string> {
@@ -739,14 +773,21 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   // Orca's terminals take only drags carrying its in-app token, which a plugin panel cannot set,
   // so a row dropped outside the panel is typed into a terminal here instead.
-  orca.panels.handle('terminal.insert', async ({ text }) => {
-    const ctx = await orca.host.call('workspace.readContext', {})
-    const ids = (ctx?.terminals ?? []).map((t) => t.id)
-    if (!ids.length) return { sent: false }
-    // ponytail: Orca does not say which terminal is focused; the first agent terminal wins, else the first.
-    const agents = (await orca.host.call('agents.list', {})).agents.map((a) => a.terminalId)
-    const id = ids.find((t) => agents.includes(t)) ?? ids[0]
-    return { sent: (await orca.host.call('terminal.sendText', { terminalId: id, text })).accepted }
+  orca.panels.handle('terminal.insert', async ({ text, terminalId }) => {
+    const send = async (id: string) => ({ sent: (await orca.host.call('terminal.sendText', { terminalId: id, text })).accepted })
+    if (terminalId) return send(terminalId)
+    const terms = (await orca.host.call('workspace.readContext', {}))?.terminals ?? []
+    if (!terms.length) return { sent: false }
+    const active = await activeTerminal()
+    if (active && terms.some((t) => t.id === active)) return send(active)
+    // Orca does not say which terminal is focused, so with several agents (Claude, Codex, Antigravity)
+    // the person picks one. An agent Orca cannot tie to a terminal brings every terminal into the list.
+    const agents = (await orca.host.call('agents.list', {})).agents
+    const kind = new Map(agents.filter((a) => a.terminalId).map((a) => [a.terminalId!, a.agent ?? 'agent']))
+    const list = agents.some((a) => !a.terminalId) || !kind.size ? terms : terms.filter((t) => kind.has(t.id))
+    if (list.length === 1) return send(list[0].id)
+    const choices = list.map((t) => ({ id: t.id, label: [kind.get(t.id), t.title].filter(Boolean).join(' · ') || t.id }))
+    return { sent: false, choices }
   })
 
   orca.panels.handle('note.move', async ({ vault, from, toFolder }) => {

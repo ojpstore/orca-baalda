@@ -103,6 +103,8 @@
       .confirm p { margin: 0 0 12px; overflow-wrap: anywhere; }
       .confirm .actions { display: flex; justify-content: flex-end; gap: 6px; }
       .confirm button { width: auto; padding: 0 10px; font: inherit; border: 1px solid var(--orca-border); }
+      .confirm .pick { flex-direction: column; align-items: stretch; margin-bottom: 8px; }
+      .confirm .pick button { text-align: left; height: auto; min-height: 26px; }
       .confirm .danger { color: var(--orca-destructive); }
       ul { list-style: none; margin: 0; padding: 0; }
       .row {
@@ -181,6 +183,13 @@
           <button value="no" id="confirm-no">취소</button>
           <button value="yes" class="danger">삭제</button>
         </div>
+      </form>
+    </dialog>
+    <dialog class="confirm" id="pick-term">
+      <form method="dialog">
+        <p>경로를 넣을 터미널</p>
+        <div class="actions pick" id="pick-term-list"></div>
+        <div class="actions"><button value="no">취소</button></div>
       </form>
     </dialog>
     <div class="error" id="error" role="alert" hidden><span id="error-text"></span><button id="error-close" title="닫기" aria-label="메시지 닫기">×</button></div>

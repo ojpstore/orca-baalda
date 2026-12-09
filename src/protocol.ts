@@ -89,8 +89,8 @@ declare module 'orca' {
     'speech.state': { output: { on: boolean } }
     /** Starts the Baalda desktop app (the sync engine) with no window if it is not running. */
     'sync.run': { input: { vault: string }; output: { started: boolean; running: boolean } }
-    /** Types `text` into the focused workspace's agent terminal (else its first terminal). */
-    'terminal.insert': { input: { text: string }; output: { sent: boolean } }
+    /** Types `text` into `terminalId`, or the focused workspace's only agent terminal; with several, sends nothing and lists them. */
+    'terminal.insert': { input: { text: string; terminalId?: string }; output: { sent: boolean; choices?: { id: string; label: string }[] } }
   }
   interface PluginPanelEvents {
     /** Something changed on disk in the watched vault (an edit here, in Baalda, or a sync). */
