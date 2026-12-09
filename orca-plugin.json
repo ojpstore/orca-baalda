@@ -39,6 +39,12 @@
     },
     {
       "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "terminal:send"
     }
   ],
   "icon": "assets/baalda.png"

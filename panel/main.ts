@@ -167,20 +167,27 @@ function node(n: NoteNode, depth: number): HTMLLIElement {
   row.tabIndex = 0
   row.setAttribute('role', 'treeitem')
   row.dataset.key = n.key
-  // Dragging a row onto an Orca terminal pastes its absolute path. The terminal only takes
-  // Orca's file-path type, and rejects it without a source host that matches its own.
+  // Dragging a row out of the panel puts its absolute path in the agent's input. text/plain serves
+  // editors that take text drops; Orca's terminals take only drags with its in-app token, so dragend does it.
   row.draggable = true
+  const p = (vault + '/' + n.key.replace(/\/$/, '')).replace(/\//g, '\\')
   row.addEventListener('dragstart', (e) => {
     draggingKey = n.key
-    const p = (vault + '/' + n.key.replace(/\/$/, '')).replace(/\//g, '\\')
     e.dataTransfer?.setData('application/x-baalda-node', n.key)
-    e.dataTransfer?.setData('text/x-orca-file-path', p)
-    e.dataTransfer?.setData('application/x-orca-workspace-file-source', JSON.stringify({ version: 1, executionHostId: 'local', workspaceId: 'baalda' }))
     e.dataTransfer?.setData('text/plain', p)
   })
-  row.addEventListener('dragend', () => {
+  row.addEventListener('dragend', (e) => {
     draggingKey = ''
     clearDropTargets()
+    // Dropped outside the panel and nothing took it: type the path into the agent terminal.
+    // Quoted for the space in "Baalda Vaults". ponytail: an Esc-cancelled drag outside lands here too.
+    const out = e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight
+    if (out && e.dataTransfer?.dropEffect === 'none') {
+      void guard(async () => {
+        const { sent } = await orca.plugin.request('terminal.insert', { text: (p.includes(' ') ? `"${p}"` : p) + ' ' })
+        if (!sent) throw new Error('경로를 넣을 터미널이 없습니다.')
+      })
+    }
   })
   if (n.kind === 'folder') {
     row.addEventListener('dragover', (e) => {

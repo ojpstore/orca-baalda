@@ -737,6 +737,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { path: outPath }
   })
 
+  // Orca's terminals take only drags carrying its in-app token, which a plugin panel cannot set,
+  // so a row dropped outside the panel is typed into a terminal here instead.
+  orca.panels.handle('terminal.insert', async ({ text }) => {
+    const ctx = await orca.host.call('workspace.readContext', {})
+    const ids = (ctx?.terminals ?? []).map((t) => t.id)
+    if (!ids.length) return { sent: false }
+    // ponytail: Orca does not say which terminal is focused; the first agent terminal wins, else the first.
+    const agents = (await orca.host.call('agents.list', {})).agents.map((a) => a.terminalId)
+    const id = ids.find((t) => agents.includes(t)) ?? ids[0]
+    return { sent: (await orca.host.call('terminal.sendText', { terminalId: id, text })).accepted }
+  })
+
   orca.panels.handle('note.move', async ({ vault, from, toFolder }) => {
     const v = await vaultDir(vault)
     const isDir = from.endsWith('/')
